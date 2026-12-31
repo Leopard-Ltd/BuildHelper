@@ -2,6 +2,7 @@
 
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using BuildHelper.Workflows;
 using UnityEditor;
@@ -28,7 +29,7 @@ public class BuildWebGlPlatForm : BaseBuildPlatForm
             PlayerSettings.SetManagedStrippingLevel(NamedBuildTarget.FromBuildTargetGroup(BuildTargetGroup.WebGL), ManagedStrippingLevel.Minimal);
         }
 
-        this.SetupOptional();
+        this.SetupOptional(data.data.scriptDefinition);
         //auto profile
         EditorUserBuildSettings.connectProfiler = data.IsDevelopment();
         this.SetScriptDefineSymbols(NamedBuildTarget.WebGL, data.data.scriptDefinition.Split(";"));
@@ -60,15 +61,26 @@ public class BuildWebGlPlatForm : BaseBuildPlatForm
 
     protected override void SetAllGroupsToLZMA() { }
 
-    private void SetupOptional()
+    // Thêm vào scriptDefinition của Jenkins để bật. Đọc lúc chạy chứ không dùng #if,
+    // vì file này đã biên dịch xong trước khi symbol từ Jenkins được set
+    private const string BrotliSymbol     = "WEBGL_BROTLI";      // file nhỏ hơn Gzip, build lâu hơn
+    private const string LtoSymbol        = "WEBGL_LTO";         // code nhỏ hơn, build lâu hơn nhiều
+    private const string NoFallbackSymbol = "WEBGL_NO_FALLBACK"; // vào game nhanh hơn, nhưng host phải trả đúng header Content-Encoding
+
+    private void SetupOptional(string scriptDefinition)
     {
-        PlayerSettings.WebGL.compressionFormat     = WebGLCompressionFormat.Gzip;
-        PlayerSettings.WebGL.decompressionFallback = true;
+        var symbols       = scriptDefinition.Split(';').Select(x => x.Trim()).ToArray();
+        var useBrotli     = symbols.Contains(BrotliSymbol);
+        var useLto        = symbols.Contains(LtoSymbol);
+        var useNoFallback = symbols.Contains(NoFallbackSymbol);
+
+        PlayerSettings.WebGL.compressionFormat     = useBrotli ? WebGLCompressionFormat.Brotli : WebGLCompressionFormat.Gzip;
+        PlayerSettings.WebGL.decompressionFallback = !useNoFallback;
         PlayerSettings.runInBackground             = true;
         PlayerSettings.WebGL.powerPreference       = WebGLPowerPreference.HighPerformance;
         PlayerSettings.WebGL.dataCaching           = true;
         PlayerSettings.WebGL.exceptionSupport      = WebGLExceptionSupport.ExplicitlyThrownExceptionsOnly;
-        UserBuildSettings.codeOptimization         = WasmCodeOptimization.DiskSize;
+        UserBuildSettings.codeOptimization         = useLto ? WasmCodeOptimization.DiskSizeLTO : WasmCodeOptimization.DiskSize;
 #if UNITY_6000_0_OR_NEWER
         // PlayerSettings.WebGL.webAssemblyTable  = true;
         // PlayerSettings.WebGL.webAssemblyBigInt = true;
@@ -87,6 +99,9 @@ public class BuildWebGlPlatForm : BaseBuildPlatForm
     PlayerSettings.WebGL.showDiagnostics = false;
     PlayerSettings.WebGL.exceptionSupport = WebGLExceptionSupport.None;
 #endif
+
+        CommonServicesHelper.LogMessage(
+            $"WebGL: {PlayerSettings.WebGL.compressionFormat}, {UserBuildSettings.codeOptimization}, decompressionFallback={PlayerSettings.WebGL.decompressionFallback}");
     }
 }
 
