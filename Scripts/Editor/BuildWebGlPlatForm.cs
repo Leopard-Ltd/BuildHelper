@@ -46,6 +46,7 @@ public class BuildWebGlPlatForm : BaseBuildPlatForm
         };
 
         this.PreprocessBuild(data);
+        FirebaseWebGlSetup.GenerateJsPre(data.data.scriptDefinition);
         var buildResult = BuildPipeline.BuildPlayer(buildPlayerOptions);
 
         if (buildResult.summary.result != BuildResult.Succeeded)
